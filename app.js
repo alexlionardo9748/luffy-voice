@@ -111,6 +111,18 @@
   const STORAGE_VOLUMES = "luffy:volumes:v1";
   const STORAGE_QUALITY = "luffy:quality:v2";
   const STORAGE_QUALITY_LEGACY = "luffy:quality:v1";
+  const STORAGE_MIC_BOOST = "luffy:mic-boost:v1";
+  const STORAGE_ENHANCEMENTS = "luffy:enhance:v1";
+
+  // Browsers cap <audio>/<video>.volume at 1.0 (100%). Anything above that is
+  // produced by an extra Web Audio gain stage (see applyElementBoost), so the
+  // sliders can go to 200%.
+  const VOLUME_MAX = 200;
+
+  const DEFAULT_MIC_BOOST = 150;
+  const MIC_BOOST_MIN = 100;
+  const MIC_BOOST_MAX = 400;
+  const MIC_BOOST_STEP = 10;
 
   /**
    * Quality is two independent axes plus an optional bitrate squeeze:
@@ -205,6 +217,14 @@
     // Local media
     micStream: null,
     micTrack: null,
+    rawMicTrack: null,
+    micOutput: null,
+    micBoost: DEFAULT_MIC_BOOST,
+    // Browser-side input processing ("Automatically adjust input sensitivity"
+    // is the browser's automatic gain control; echo cancellation removes sound
+    // coming out of the speakers). Both default on, like the browser default.
+    agc: true,
+    aec: true,
     micMuted: true,
     micBusy: false,
     screenStream: null,
@@ -295,6 +315,68 @@
 
   function setSliderFill(input, percent) {
     input.style.setProperty("--fill", `${percent}%`);
+  }
+
+  // Gain nodes that push a media element past the browser's 100% volume cap,
+  // keyed by element (`createMediaElementSource()` may only be called once per
+  // element and permanently reroutes its output through the AudioContext).
+  const ELEMENT_GAINS = new WeakMap();
+
+  /**
+   * Route a media element through a Web Audio gain stage so its volume can go
+   * above the browser's 100% ceiling. Returns the gain entry or null when the
+   * browser can't provide it — callers must fall back to plain element volume.
+   */
+  function ensureElementGain(mediaEl) {
+    let entry = ELEMENT_GAINS.get(mediaEl);
+    if (entry) return entry;
+
+    const context = getAudioContext();
+    if (!context) return null;
+
+    try {
+      const source = context.createMediaElementSource(mediaEl);
+      const gain = context.createGain();
+      gain.gain.value = 1;
+      source.connect(gain);
+      gain.connect(context.destination);
+      entry = { gain };
+      ELEMENT_GAINS.set(mediaEl, entry);
+      return entry;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Apply a volume percentage (0–VOLUME_MAX) to a media element. 0–100% uses
+   * the normal element volume; above 100% the extra loudness comes from the
+   * Web Audio gain stage. Returns false when a >100% value can't be honored.
+   */
+  function applyElementBoost(mediaEl, percent) {
+    mediaEl.volume = Math.min(percent, 100) / 100;
+
+    if (percent <= 100) {
+      const entry = ELEMENT_GAINS.get(mediaEl);
+      if (entry) {
+        try {
+          entry.gain.gain.setTargetAtTime(1, getAudioContext().currentTime, 0.02);
+        } catch {
+          entry.gain.gain.value = 1;
+        }
+      }
+      return true;
+    }
+
+    const entry = ensureElementGain(mediaEl);
+    if (!entry) return false;
+    const target = percent / 100;
+    try {
+      entry.gain.gain.setTargetAtTime(target, getAudioContext().currentTime, 0.02);
+    } catch {
+      entry.gain.gain.value = target;
+    }
+    return true;
   }
 
   function stopStream(stream) {
@@ -407,9 +489,9 @@
     const store = readVolumeStore();
     const saved = store[name.trim().toLowerCase()] || {};
     return {
-      mic: clampNumber(saved.mic, 0, 100, 100),
+      mic: clampNumber(saved.mic, 0, VOLUME_MAX, 100),
       micMuted: saved.micMuted === true,
-      screen: clampNumber(saved.screen, 0, 100, 100),
+      screen: clampNumber(saved.screen, 0, VOLUME_MAX, 100),
       screenMuted: saved.screenMuted === true,
     };
   }
@@ -893,6 +975,233 @@
     return state.audioContext;
   }
 
+  function readSavedMicBoost() {
+    try {
+      const saved = Number.parseInt(window.localStorage.getItem(STORAGE_MIC_BOOST) || "", 10);
+      return Number.isFinite(saved)
+        ? clampNumber(saved, MIC_BOOST_MIN, MIC_BOOST_MAX, DEFAULT_MIC_BOOST)
+        : DEFAULT_MIC_BOOST;
+    } catch {
+      return DEFAULT_MIC_BOOST;
+    }
+  }
+
+  function saveMicBoost(value) {
+    try {
+      window.localStorage.setItem(STORAGE_MIC_BOOST, String(value));
+    } catch {
+      /* private mode */
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Browser input processing toggles: "Automatically adjust input sensitivity"
+  // (autoGainControl) and echo cancellation. Both default to on.
+  // ---------------------------------------------------------------------------
+  function readSavedEnhancements() {
+    let saved = null;
+    try {
+      saved = JSON.parse(window.localStorage.getItem(STORAGE_ENHANCEMENTS) || "null");
+    } catch {
+      saved = null;
+    }
+    return {
+      agc: typeof saved?.agc === "boolean" ? saved.agc : true,
+      aec: typeof saved?.aec === "boolean" ? saved.aec : true,
+    };
+  }
+
+  function saveEnhancements() {
+    try {
+      window.localStorage.setItem(
+        STORAGE_ENHANCEMENTS,
+        JSON.stringify({ agc: state.agc, aec: state.aec })
+      );
+    } catch {
+      /* private mode */
+    }
+  }
+
+  function updateEnhancementUI() {
+    const card = state.selfCard;
+    if (!card) return;
+    const agcInput = card.querySelector(".enhance-agc");
+    const aecInput = card.querySelector(".enhance-aec");
+    if (agcInput) agcInput.checked = state.agc;
+    if (aecInput) aecInput.checked = state.aec;
+  }
+
+  /**
+   * Turn one browser processing feature on or off. The track's live
+   * `applyConstraints()` path is preferred; browsers that refuse it (or
+   * report the setting didn't stick) get a full microphone re-capture, which
+   * `ensureMic()` already re-links to every peer connection.
+   */
+  async function setEnhancement(key, value) {
+    state[key] = value === true;
+    saveEnhancements();
+    updateEnhancementUI();
+
+    const constraint = key === "agc" ? "autoGainControl" : "echoCancellation";
+    const track = state.rawMicTrack;
+    if (!track || track.readyState !== "live") return;
+
+    try {
+      await track.applyConstraints({ [constraint]: state[key] });
+      const settings = track.getSettings();
+      if (settings[constraint] !== state[key]) throw new Error("did not apply");
+    } catch {
+      toast("Reconnecting your microphone to apply the change…", "info");
+      releaseMic();
+      await ensureMic();
+    }
+  }
+
+  function applyMicBoost() {
+    const gainNode = state.micOutput?.gain;
+    if (!gainNode) return;
+
+    const target =
+      clampNumber(state.micBoost, MIC_BOOST_MIN, MIC_BOOST_MAX, DEFAULT_MIC_BOOST) / 100;
+
+    try {
+      const context = getAudioContext();
+      gainNode.gain.setTargetAtTime(target, context.currentTime, 0.02);
+    } catch {
+      gainNode.gain.value = target;
+    }
+  }
+
+  function updateMicBoostUI() {
+    const card = state.selfCard;
+    if (!card) return;
+
+    const slider = card.querySelector(".mic-boost-slider");
+    const value = card.querySelector(".mic-boost-val");
+    const hint = card.querySelector(".mic-boost-hint");
+    const percent = state.micBoost;
+
+    if (slider) {
+      slider.value = String(percent);
+      setSliderFill(slider, (percent / MIC_BOOST_MAX) * 100);
+    }
+    if (value) {
+      value.textContent = `${percent}%`;
+      value.classList.toggle("is-hot", percent > 300);
+    }
+    if (hint) {
+      hint.textContent =
+        percent > 350
+          ? "Extreme. Expect room noise and feedback — headphones strongly recommended."
+          : percent > 300
+            ? "Very strong. May pick up room noise — headphones help."
+            : percent > 175
+              ? "Strong boost. Quiet speech is lifted; peaks stay controlled."
+              : percent > 120
+                ? "Lifts quiet speech and keeps loud peaks controlled."
+                : "Natural level. Raise the slider if you sound quiet.";
+    }
+  }
+
+  function setMicBoost(value, { persist = true } = {}) {
+    const next = clampNumber(value, MIC_BOOST_MIN, MIC_BOOST_MAX, DEFAULT_MIC_BOOST);
+    state.micBoost = next;
+    if (persist) saveMicBoost(next);
+    applyMicBoost();
+    updateMicBoostUI();
+  }
+
+  /**
+   * Build the outgoing microphone chain:
+   *
+   *   raw mic → high-pass → compressor → user gain → limiter → WebRTC track
+   *
+   * The compressor handles loud peaks, the gain slider lifts quiet/far-away
+   * speech, and the limiter keeps the boosted signal from clipping.
+   */
+  function setupMicProcessing(rawStream) {
+    const context = getAudioContext();
+    if (!context) return null;
+
+    try {
+      const source = context.createMediaStreamSource(rawStream);
+      const highpass = context.createBiquadFilter();
+      const compressor = context.createDynamicsCompressor();
+      const gain = context.createGain();
+      const limiter = context.createDynamicsCompressor();
+      const destination = context.createMediaStreamDestination();
+
+      highpass.type = "highpass";
+      highpass.frequency.value = 80;
+      highpass.Q.value = 0.7;
+
+      compressor.threshold.value = -24;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.25;
+
+      gain.gain.value =
+        clampNumber(state.micBoost, MIC_BOOST_MIN, MIC_BOOST_MAX, DEFAULT_MIC_BOOST) / 100;
+
+      limiter.threshold.value = -2;
+      limiter.knee.value = 0;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.001;
+      limiter.release.value = 0.1;
+
+      source.connect(highpass);
+      highpass.connect(compressor);
+      compressor.connect(gain);
+      gain.connect(limiter);
+      limiter.connect(destination);
+
+      const stream = destination.stream;
+      const track = stream.getAudioTracks()[0];
+      if (!track) throw new Error("Microphone processing returned no track.");
+      track.contentHint = "speech";
+
+      return { source, highpass, compressor, gain, limiter, destination, stream, track };
+    } catch {
+      return null;
+    }
+  }
+
+  function teardownMicProcessing() {
+    const output = state.micOutput;
+    if (!output) return;
+
+    for (const node of [
+      output.source,
+      output.highpass,
+      output.compressor,
+      output.gain,
+      output.limiter,
+      output.destination,
+    ]) {
+      try {
+        node?.disconnect?.();
+      } catch {
+        /* already disconnected */
+      }
+    }
+
+    try {
+      stopStream(output.stream);
+    } catch {
+      /* stream already stopped */
+    }
+
+    state.micOutput = null;
+  }
+
+  function setMicTracksEnabled(enabled) {
+    if (state.micTrack) state.micTrack.enabled = enabled;
+    if (state.rawMicTrack && state.rawMicTrack !== state.micTrack) {
+      state.rawMicTrack.enabled = enabled;
+    }
+  }
+
   /**
    * A permanently silent audio track is used as a placeholder so every audio
    * transceiver is negotiated in the very first offer/answer. A real
@@ -1067,8 +1376,9 @@
       destroyMeter(state.localMeter);
       state.localMeter = null;
     }
-    if (state.selfCard && state.micStream) {
-      state.localMeter = createMeter(state.micStream);
+    const meterStream = state.micOutput?.stream || state.micStream;
+    if (state.selfCard && meterStream) {
+      state.localMeter = createMeter(meterStream);
     }
   }
 
@@ -1079,7 +1389,8 @@
     if (state.micTrack && state.micTrack.readyState === "live") {
       if (state.micMuted) {
         state.micMuted = false;
-        state.micTrack.enabled = true;
+        setMicTracksEnabled(true);
+        applyMicBoost();
         updateMicUI();
         emitState();
       }
@@ -1102,27 +1413,35 @@
       getAudioContext();
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          echoCancellation: true,
+          echoCancellation: state.aec,
           noiseSuppression: true,
-          autoGainControl: true,
+          autoGainControl: state.agc,
           channelCount: 1,
         },
         video: false,
       });
 
-      const track = stream.getAudioTracks()[0];
-      if (!track) throw new Error("No microphone track was returned.");
+      const rawTrack = stream.getAudioTracks()[0];
+      if (!rawTrack) throw new Error("No microphone track was returned.");
 
+      teardownMicProcessing();
       stopStream(state.micStream);
+
       state.micStream = stream;
-      state.micTrack = track;
+      state.rawMicTrack = rawTrack;
+
+      const output = setupMicProcessing(stream);
+      state.micOutput = output;
+      state.micTrack = output?.track || rawTrack;
       state.micMuted = false;
-      track.enabled = true;
-      track.contentHint = "speech";
-      track.addEventListener("ended", handleMicEnded);
+
+      rawTrack.contentHint = "speech";
+      state.micTrack.contentHint = "speech";
+      setMicTracksEnabled(true);
+      rawTrack.addEventListener("ended", handleMicEnded);
 
       // Replace the silent placeholder on every active peer connection.
-      await replaceTrackOnAllPeers("mic", track);
+      await replaceTrackOnAllPeers("mic", state.micTrack);
       refreshLocalMeter();
       updateMicUI();
       updateSelfCard();
@@ -1149,11 +1468,13 @@
   }
 
   function releaseMic() {
-    if (state.micTrack) {
-      state.micTrack.removeEventListener("ended", handleMicEnded);
+    if (state.rawMicTrack) {
+      state.rawMicTrack.removeEventListener("ended", handleMicEnded);
     }
+    teardownMicProcessing();
     stopStream(state.micStream);
     state.micStream = null;
+    state.rawMicTrack = null;
     state.micTrack = null;
     state.micMuted = true;
 
@@ -1167,8 +1488,11 @@
   }
 
   function handleMicEnded() {
-    state.micTrack = null;
+    teardownMicProcessing();
+    stopStream(state.micStream);
     state.micStream = null;
+    state.rawMicTrack = null;
+    state.micTrack = null;
     state.micMuted = true;
     void replaceTrackOnAllPeers("mic", getSilentMicTrack());
     refreshLocalMeter();
@@ -1187,7 +1511,7 @@
     }
 
     state.micMuted = true;
-    if (state.micTrack) state.micTrack.enabled = false;
+    setMicTracksEnabled(false);
     updateMicUI();
     emitState();
   }
@@ -1420,6 +1744,24 @@
     card.querySelector(".peer-audio").hidden = true;
     card.querySelector(".placeholder-hint").textContent = "This is you";
 
+    const boost = card.querySelector(".mic-boost");
+    if (boost) {
+      boost.hidden = false;
+      const slider = boost.querySelector(".mic-boost-slider");
+      slider?.addEventListener("input", () => {
+        setMicBoost(Number(slider.value));
+      });
+
+      const agcInput = boost.querySelector(".enhance-agc");
+      const aecInput = boost.querySelector(".enhance-aec");
+      agcInput?.addEventListener("change", () => {
+        void setEnhancement("agc", agcInput.checked);
+      });
+      aecInput?.addEventListener("change", () => {
+        void setEnhancement("aec", aecInput.checked);
+      });
+    }
+
     const name = state.name || "You";
     card.querySelector(".initial").textContent = firstChar(name);
     card.querySelector(".peer-title .name").textContent = name;
@@ -1429,6 +1771,8 @@
 
     el.peerGrid.prepend(card);
     state.selfCard = card;
+    updateMicBoostUI();
+    updateEnhancementUI();
     updateSelfCard();
   }
 
@@ -1583,14 +1927,14 @@
 
   function wireVolumeControls(peer) {
     peer.els.micSlider.addEventListener("input", () => {
-      peer.prefs.mic = clampNumber(peer.els.micSlider.value, 0, 100, 100);
+      peer.prefs.mic = clampNumber(peer.els.micSlider.value, 0, VOLUME_MAX, 100);
       if (peer.prefs.mic > 0) peer.prefs.micMuted = false;
       updateVolumeUI(peer);
       saveVolumePrefs(peer);
     });
 
     peer.els.screenSlider.addEventListener("input", () => {
-      peer.prefs.screen = clampNumber(peer.els.screenSlider.value, 0, 100, 100);
+      peer.prefs.screen = clampNumber(peer.els.screenSlider.value, 0, VOLUME_MAX, 100);
       if (peer.prefs.screen > 0) peer.prefs.screenMuted = false;
       updateVolumeUI(peer);
       saveVolumePrefs(peer);
@@ -1612,12 +1956,22 @@
   function updateVolumeUI(peer) {
     const { prefs, els } = peer;
 
-    peer.micAudioEl.volume = prefs.micMuted ? 0 : prefs.mic / 100;
-    peer.videoEl.volume = prefs.screenMuted ? 0 : prefs.screen / 100;
+    // 0–100% is the element's own volume; 100–200% needs the Web Audio gain
+    // stage. If the browser can't provide gain nodes, clamp back to 100%.
+    const micValue = prefs.micMuted ? 0 : prefs.mic;
+    if (!applyElementBoost(peer.micAudioEl, micValue) && micValue > 100) {
+      prefs.mic = 100;
+      els.micSlider.value = "100";
+    }
+    const screenValue = prefs.screenMuted ? 0 : prefs.screen;
+    if (!applyElementBoost(peer.videoEl, screenValue) && screenValue > 100) {
+      prefs.screen = 100;
+      els.screenSlider.value = "100";
+    }
 
     // Friend microphone row
     els.micSlider.value = String(prefs.mic);
-    setSliderFill(els.micSlider, prefs.mic);
+    setSliderFill(els.micSlider, (prefs.mic / VOLUME_MAX) * 100);
     els.micSlider.setAttribute(
       "aria-valuetext",
       prefs.micMuted ? `Muted (${prefs.mic}%)` : `${prefs.mic}%`
@@ -1630,7 +1984,7 @@
 
     // Screen share audio row
     els.screenSlider.value = String(prefs.screen);
-    setSliderFill(els.screenSlider, prefs.screen);
+    setSliderFill(els.screenSlider, (prefs.screen / VOLUME_MAX) * 100);
     els.screenRow.hidden = !peer.sharing;
     els.screenRow.classList.toggle("is-disabled", !peer.sharingAudio);
     els.screenSlider.disabled = !peer.sharingAudio;
@@ -1743,7 +2097,10 @@
         playMedia(peer.videoEl);
       }
 
-      peer.videoEl.volume = peer.prefs.screenMuted ? 0 : peer.prefs.screen / 100;
+      applyElementBoost(
+        peer.videoEl,
+        peer.prefs.screenMuted ? 0 : peer.prefs.screen
+      );
     } else if (peer.videoEl.srcObject) {
       peer.videoEl.pause?.();
       peer.videoEl.srcObject = null;
@@ -1854,7 +2211,7 @@
     // Microphone audio
     peer.remoteMicStream = new MediaStream([track]);
     peer.micAudioEl.srcObject = peer.remoteMicStream;
-    peer.micAudioEl.volume = peer.prefs.micMuted ? 0 : peer.prefs.mic / 100;
+    applyElementBoost(peer.micAudioEl, peer.prefs.micMuted ? 0 : peer.prefs.mic);
     playMedia(peer.micAudioEl);
 
     if (peer.meter) destroyMeter(peer.meter);
@@ -3328,6 +3685,10 @@
     state.resolution = savedQuality.resolution;
     state.frameRate = savedQuality.frameRate;
     state.lowData = savedQuality.lowData;
+    state.micBoost = readSavedMicBoost();
+    const enhancements = readSavedEnhancements();
+    state.agc = enhancements.agc;
+    state.aec = enhancements.aec;
     updateChatEmpty();
     updateChatUnread();
     updateChatSendState();

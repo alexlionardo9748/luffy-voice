@@ -34,6 +34,7 @@ const IS_PRODUCTION = process.env.NODE_ENV === "production";
 const PUBLIC_DIR = __dirname;
 
 
+
 /** Mesh calls get expensive fast. 8 people = 7 upstream streams per peer. */
 const MAX_ROOM_PEERS = clampInt(process.env.MAX_ROOM_PEERS, 8, 2, 12);
 

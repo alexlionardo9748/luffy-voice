@@ -8,14 +8,19 @@ signaling, and ephemeral chat relay.
 ## Features
 
 - **Named rooms** — type any room name, share the invite link, done.
-- **Crystal voice** — echo cancellation, noise suppression, automatic gain.
+- **Crystal voice** — echo cancellation, noise suppression, and automatic input
+  sensitivity, all toggleable from your own card.
+- **Mic boost** — a live 100–400% input gain with a compressor and limiter on
+  your own card. Lift quiet or far-away speech without clipping; the setting is
+  remembered per browser.
 - **Screen sharing** — up to 1080p60 with optional system/tab audio.
 - **Stream quality control** — independent **resolution** (480p / 720p / 1080p)
   and **frame rate** (30 / 60 fps) pickers, plus a **Low data** bitrate mode and
   a **Voice only** option. The estimated data use is shown in the picker, the
   choice is remembered, and changes apply mid-call.
-- **Independent volume controls** — separate volume sliders and mute buttons for
-  each friend's microphone *and* their incoming screen-share audio.
+- **Independent volume controls** — separate volume sliders (up to **200%**
+  with an extra Web Audio loudness stage) and mute buttons for each friend's
+  microphone *and* their incoming screen-share audio.
 - **Crew chat** — text, emoji, and picture messages with inline previews, a
   fullscreen lightbox, drag-and-drop, and clipboard paste. Pictures are
   downscaled in the browser before sending.
@@ -148,6 +153,39 @@ accepts `voice`, the old preset aliases (`saver`, `low`, `medium`, `high`), or a
 direct id such as `480p30`, `720p60`, or `1080p30-low`. Each browser remembers
 its own choice in `localStorage`, and the in-call picker applies changes live
 without renegotiating the connection.
+
+### Microphone boost
+
+The **Mic boost** slider on your own call card runs the outgoing microphone
+through a high-pass filter, compressor, gain stage, and limiter:
+
+- **100%** keeps the natural input level.
+- **150%** is the default and adds about 3.5 dB of gain.
+- **400%** adds about 12 dB; the compressor and limiter keep peaks from
+  clipping, but the microphone will also pick up more room noise.
+
+Below the slider, two toggles control the browser's own input processing:
+
+- **Auto input sensitivity** (automatic gain control) lets the browser adjust
+  microphone sensitivity for you — turn it off if you prefer to set levels
+  manually with the boost slider.
+- **Echo cancellation** removes the sound coming out of your speakers — turn it
+  off only when everyone is wearing headphones and you notice it dulling your
+  voice. Turning a toggle off live re-tunes (or re-captures) the microphone.
+
+Both choices are saved in `localStorage`.
+
+The compressor and limiter in the boost chain run after the browser's own
+processing. Use headphones if you hear feedback, and watch your own level meter
+while adjusting the slider.
+
+### Loudness boost
+
+Browsers cap a media element's volume at 100%. Every friend's **voice** and
+**screen audio** slider can be pushed to **200%**; above 100% the app routes
+that stream through a Web Audio gain stage, so quiet friends or quiet screen
+shares can be made genuinely louder without touching your system mixer. If a
+browser can't provide gain nodes, the slider falls back to the usual 0–100%.
 
 ## HTTP endpoints
 

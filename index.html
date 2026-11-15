@@ -1226,6 +1226,65 @@
       cursor: not-allowed;
     }
 
+    .mic-boost {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-top: 8px;
+      padding: 10px 11px;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .mic-boost-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .mic-boost-label {
+      color: #b6c0d4;
+      font-size: 0.62rem;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    .mic-boost-val {
+      color: var(--gold);
+      font-size: 0.7rem;
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+    }
+
+    .mic-boost-val.is-hot {
+      color: #ff9d95;
+    }
+
+    .mic-boost-hint {
+      margin: 0;
+      color: var(--muted-2);
+      font-size: 0.66rem;
+      line-height: 1.45;
+    }
+
+    .mic-boost .vol-slider {
+      height: 18px;
+    }
+
+    .mic-enhance {
+      display: grid;
+      gap: 7px;
+      margin-top: 2px;
+    }
+
+    .mic-enhance .low-data-toggle {
+      padding: 8px 10px;
+      border-radius: 10px;
+    }
+
     .peer-audio {
       display: none;
     }
@@ -3019,7 +3078,7 @@
               data-kind="mic"
               type="range"
               min="0"
-              max="100"
+              max="200"
               step="1"
               value="100"
               aria-label="Friend microphone volume"
@@ -3042,12 +3101,45 @@
               data-kind="screen"
               type="range"
               min="0"
-              max="100"
+              max="200"
               step="1"
               value="100"
               aria-label="Screen share volume"
             />
             <span class="vol-val">100%</span>
+          </div>
+        </div>
+
+        <div class="mic-boost" hidden>
+          <div class="mic-boost-head">
+            <span class="mic-boost-label">Mic boost</span>
+            <span class="mic-boost-val">150%</span>
+          </div>
+          <input
+            class="vol-slider mic-boost-slider"
+            type="range"
+            min="100"
+            max="400"
+            step="10"
+            value="150"
+            aria-label="Microphone boost"
+          />
+          <p class="mic-boost-hint">Lifts quiet speech and keeps loud peaks controlled.</p>
+          <div class="mic-enhance">
+            <label class="low-data-toggle enhance-toggle">
+              <input class="enhance-agc" type="checkbox" checked />
+              <span>
+                <strong>Auto input sensitivity</strong>
+                <small>Lets the browser adjust microphone sensitivity automatically.</small>
+              </span>
+            </label>
+            <label class="low-data-toggle enhance-toggle">
+              <input class="enhance-aec" type="checkbox" checked />
+              <span>
+                <strong>Echo cancellation</strong>
+                <small>Removes the sound coming out of your speakers.</small>
+              </span>
+            </label>
           </div>
         </div>
       </div>
