@@ -31,7 +31,7 @@ const { Server } = require("socket.io");
 const PORT = clampInt(process.env.PORT, 3000, 0, 65535);
 const HOST = process.env.HOST || "0.0.0.0";
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
-const PUBLIC_DIR = __dirname;
+const PUBLIC_DIR = path.join(__dirname, "public");
 
 
 
@@ -456,7 +456,7 @@ function relayToPeer(eventName, socket, payload, makeBody) {
 
 io.on("connection", (socket) => {
   socket.data.room = null;
-  socket.data.name = "Pirate";
+  socket.data.name = "Merno";
   socket.data.muted = false;
   socket.data.sharing = false;
   socket.data.sharingAudio = false;

@@ -107,7 +107,7 @@
   const NAME_MAX_LENGTH = 24;
   const LEVEL_INTERVAL_MS = 100;
 
-  const STORAGE_NAME = "luffy:name";
+  const STORAGE_NAME = "merno:name";
   const STORAGE_VOLUMES = "luffy:volumes:v1";
   const STORAGE_QUALITY = "luffy:quality:v2";
   const STORAGE_QUALITY_LEGACY = "luffy:quality:v1";
@@ -2542,7 +2542,7 @@
 
       state.joined = true;
       state.room = result.room;
-      state.name = result.name || cleanName(rawName) || "Pirate";
+      state.name = result.name || cleanName(rawName) || "Merno";
       state.rejoinAttempts = 0;
 
       closeAllPeers();
@@ -2698,7 +2698,7 @@
     socket.on("peer-joined", (info) => {
       if (!state.joined || !info?.id) return;
       addPeer(info);
-      toast(`${cleanName(info.name) || "A pirate"} boarded the ship.`, "success", 3000);
+      toast(`${cleanName(info.name) || "Merno crewmate"} boarded the ship.`, "success", 3000);
     });
 
     socket.on("peer-left", (payload) => {
