@@ -3742,11 +3742,26 @@
     let ytApiReady = false;
     let musicQueue = [];
     let musicCurrentIndex = -1;
+    let pendingTrack = null;
+    let pendingVideoId = null;
 
     // Initialize YouTube API
     function onYouTubeIframeAPIReady() {
       ytApiReady = true;
-      if (musicQueue.length > 0) {
+      // If there's a pending track waiting for API, play it
+      if (pendingTrack) {
+        musicCurrentIndex = musicQueue.length; // Will force playTrack to use pending
+        ytPlayer = createYouTubePlayer(pendingVideoId);
+        if (ytPlayer) {
+          musicTitle.textContent = pendingTrack.title;
+          musicArtist.textContent = pendingTrack.artist || "Merno Music";
+          musicPlay.classList.add("active");
+          ytPlayer.playVideo();
+          pendingTrack = null;
+          pendingVideoId = null;
+          musicInfo.textContent = "";
+        }
+      } else if (musicQueue.length > 0) {
         playTrack(musicCurrentIndex);
       }
     }
@@ -3859,17 +3874,32 @@
       // Create new player
       const videoId = extractYouTubeId(track.url);
       if (videoId) {
+        // If YouTube API not ready yet, queue the track and wait
+        if (!ytApiReady) {
+          // Store the track to play later
+          pendingTrack = track;
+          pendingVideoId = videoId;
+          musicInfo.textContent = "YouTube API loading... waiting to play.";
+          return;
+        }
         ytPlayer = createYouTubePlayer(videoId);
         if (ytPlayer) {
           // Update UI
           musicTitle.textContent = track.title;
           musicArtist.textContent = track.artist || "Merno Music";
           musicPlay.classList.add("active");
+          // Try to play pending track if any
+          if (pendingTrack && pendingVideoId === videoId) {
+            ytPlayer.playVideo();
+            pendingTrack = null;
+            pendingVideoId = null;
+            musicInfo.textContent = "";
+          }
           return;
         }
       }
 
-      // Fallback: try to use HTML5 audio with a placeholder
+      // Fallback: stop and show message
       stopMusic();
       musicInfo.textContent = "Cannot play this track directly. Try a YouTube link.";
     }
