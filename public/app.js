@@ -3766,15 +3766,25 @@
 
     // Extract YouTube video ID from URL
     function extractYouTubeId(url) {
-      const patterns = [
-        /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\?.*v=)|youtu\.be\/)([^&\n?#]+)/i,
-        /^([^&\n?#]+)$/i,
-      ];
-      for (const pattern of patterns) {
-        const match = url.match(pattern);
+      if (!url) return null;
+      const cleanedUrl = url.trim();
+      
+      // Pattern 1: Standard YouTube URL with watch parameter
+      const pattern1 = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\?.*v=|embed\/)([^&\n?#]+))/i;
+      // Pattern 2: youtu.be short links
+      const pattern2 = /(?:youtu\.be\/)([^&\n?#]+)/i;
+      // Pattern 3: Just a video ID (11 chars)
+      const pattern3 = /^([a-zA-Z0-9_-]{11})$/i;
+      
+      // Try each pattern
+      for (const pattern of [pattern1, pattern2, pattern3]) {
+        const match = cleanedUrl.match(pattern);
         if (match && match[1]) {
-          const videoId = match[1].replace(/%3A/gi, ":").replace(/%2F/gi, "/").replace(/%3F/gi, "?");
-          if (/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return videoId;
+          const videoId = match[1].replace(/%3A/gi, ":").replace(/%2F/gi, "/");
+          // Validate it's a proper 11-character YouTube ID
+          if (/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+            return videoId;
+          }
         }
       }
       return null;
@@ -3901,7 +3911,7 @@
         if (videoId) {
           // Add to queue and play
           musicQueue.push({
-            title: searchText.includes("?v=") ? searchText.split("v=")[1].split("&")[0] : searchText,
+            title: searchText.includes("?v=") ? searchText.split("v=")[1].split("&")[0] : /youtu\.be\/(.+)$/i.test(searchText) ? searchText.match(/youtu\.be\/(.+)$/i)[1] : searchText,
             artist: "Unknown",
             url: searchText,
           });
@@ -3909,18 +3919,17 @@
           return;
         }
 
-        // For now, just try to use the first result from a simple approach
-        // In a full implementation, you'd use the YouTube Data API
+        // If no YouTube ID found, still add to queue for manual handling
         musicQueue.push({
           title: searchText,
           artist: "Unknown",
           url: searchText,
         });
         playTrack(musicQueue.length - 1);
-        musicInfo.textContent = "Added to queue. Playing from YouTube.";
+        musicInfo.textContent = "Added to queue. If YouTube API is loading, wait a moment.";
       } catch (error) {
         console.error("[music] Search error:", error);
-        musicInfo.textContent = "Search failed. Try a direct YouTube link.";
+        musicInfo.textContent = "Search failed. Check the link format.";
       } finally {
         musicSearchBtn.disabled = false;
         musicSearchBtn.textContent = "Go";
