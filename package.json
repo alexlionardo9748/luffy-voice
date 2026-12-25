@@ -1,8 +1,8 @@
 {
-  "name": "luffy",
+  "name": "merno",
   "version": "1.0.0",
   "private": true,
-  "description": "LUFFY — a cozy, high-quality voice call and screen sharing app for friends.",
+  "description": "Merno — a cozy, high-quality voice call and screen sharing app for friends.",
   "main": "server.js",
   "engines": {
     "node": ">=18.17.0"

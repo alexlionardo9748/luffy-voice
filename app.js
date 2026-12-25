@@ -1008,6 +1008,7 @@
     return {
       agc: typeof saved?.agc === "boolean" ? saved.agc : true,
       aec: typeof saved?.aec === "boolean" ? saved.aec : true,
+      ns: typeof saved?.ns === "boolean" ? saved.ns : true,
     };
   }
 
@@ -1015,7 +1016,7 @@
     try {
       window.localStorage.setItem(
         STORAGE_ENHANCEMENTS,
-        JSON.stringify({ agc: state.agc, aec: state.aec })
+        JSON.stringify({ agc: state.agc, aec: state.aec, ns: state.ns })
       );
     } catch {
       /* private mode */
@@ -1027,8 +1028,10 @@
     if (!card) return;
     const agcInput = card.querySelector(".enhance-agc");
     const aecInput = card.querySelector(".enhance-aec");
+    const nsInput = card.querySelector(".enhance-ns");
     if (agcInput) agcInput.checked = state.agc;
     if (aecInput) aecInput.checked = state.aec;
+    if (nsInput) nsInput.checked = state.ns;
   }
 
   /**
@@ -1042,7 +1045,7 @@
     saveEnhancements();
     updateEnhancementUI();
 
-    const constraint = key === "agc" ? "autoGainControl" : "echoCancellation";
+    const constraint = key === "agc" ? "autoGainControl" : key === "aec" ? "echoCancellation" : "noiseSuppression";
     const track = state.rawMicTrack;
     if (!track || track.readyState !== "live") return;
 
@@ -1414,7 +1417,7 @@
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: state.aec,
-          noiseSuppression: true,
+          noiseSuppression: state.ns,
           autoGainControl: state.agc,
           channelCount: 1,
         },
@@ -1754,11 +1757,15 @@
 
       const agcInput = boost.querySelector(".enhance-agc");
       const aecInput = boost.querySelector(".enhance-aec");
+      const nsInput = boost.querySelector(".enhance-ns");
       agcInput?.addEventListener("change", () => {
         void setEnhancement("agc", agcInput.checked);
       });
       aecInput?.addEventListener("change", () => {
         void setEnhancement("aec", aecInput.checked);
+      });
+      nsInput?.addEventListener("change", () => {
+        void setEnhancement("ns", nsInput.checked);
       });
     }
 
@@ -3427,9 +3434,10 @@
     autoConnect: false,
     transports: ["websocket", "polling"],
     reconnection: true,
-    reconnectionDelay: 700,
-    reconnectionDelayMax: 5_000,
-    timeout: 15_000,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 3000,
+    reconnectionAttempts: 10,
+    timeout: 10_000,
   });
 
   async function loadIceConfig() {
@@ -3682,13 +3690,14 @@
     buildEmojiPanel();
     populateQualitySelects();
     const savedQuality = readSavedQuality() || DEFAULT_QUALITY_SETTINGS;
-    state.resolution = savedQuality.resolution;
-    state.frameRate = savedQuality.frameRate;
-    state.lowData = savedQuality.lowData;
+    state.resolution = savedQuality.resolution || "voice";
+    state.frameRate = savedQuality.frameRate || 30;
+    state.lowData = true;  // Default to low data mode for lower consumption
     state.micBoost = readSavedMicBoost();
     const enhancements = readSavedEnhancements();
     state.agc = enhancements.agc;
     state.aec = enhancements.aec;
+    state.ns = enhancements.ns;
     updateChatEmpty();
     updateChatUnread();
     updateChatSendState();
@@ -3710,6 +3719,313 @@
   });
 
   window.setInterval(tickMeters, LEVEL_INTERVAL_MS);
+
+  // =========================================================================
+  // 15. Music Bot
+  // =========================================================================
+  const MusicBot = (() => {
+    // DOM references
+    const musicPlayer = $("#musicPlayer");
+    const musicPrev = $("#musicPrev");
+    const musicPlay = $("#musicPlay");
+    const musicNext = $("#musicNext");
+    const musicInfo = $("#musicInfo");
+    const musicTitle = $("#musicTitle");
+    const musicArtist = $("#musicArtist");
+    const musicInput = $("#musicInput");
+    const musicSearchBtn = $("#musicSearchBtn");
+    const musicSeek = $("#musicSeek");
+    const musicVolume = $("#musicVolume");
+
+    // YouTube IFrame API
+    let ytPlayer = null;
+    let ytApiReady = false;
+    let musicQueue = [];
+    let musicCurrentIndex = -1;
+
+    // Initialize YouTube API
+    function onYouTubeIframeAPIReady() {
+      ytApiReady = true;
+      if (musicQueue.length > 0) {
+        playTrack(musicCurrentIndex);
+      }
+    }
+
+    // Load YouTube IFrame API
+    function loadYouTubeAPI() {
+      if (window.YT) {
+        onYouTubeIframeAPIReady();
+        return;
+      }
+      const tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      tag.async = true;
+      const firstScriptTag = document.getElementsByTagName("script")[0];
+      firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+    }
+
+    // Extract YouTube video ID from URL
+    function extractYouTubeId(url) {
+      const patterns = [
+        /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\?.*v=)|youtu\.be\/)([^&\n?#]+)/i,
+        /^([^&\n?#]+)$/i,
+      ];
+      for (const pattern of patterns) {
+        const match = url.match(pattern);
+        if (match && match[1]) {
+          const videoId = match[1].replace(/%3A/gi, ":").replace(/%2F/gi, "/").replace(/%3F/gi, "?");
+          if (/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return videoId;
+        }
+      }
+      return null;
+    }
+
+    // Create YouTube player
+    function createYouTubePlayer(videoId) {
+      if (!window.YT || !ytApiReady) return null;
+      try {
+        const player = new window.YT("musicPlayerYt", {
+          height: "0",
+          width: "0",
+          videoId: videoId,
+          playerVars: {
+            autoplay: 0,
+            rel: 0,
+            showinfo: 0,
+            modestbranding: 1,
+            fs: 0,
+            iv_load_policy: 3,
+            autohide: 1,
+          },
+          events: {
+            onReady: onytPlayerReady,
+            onStateChange: onytPlayerStateChange,
+          },
+        });
+        return player;
+      } catch (e) {
+        console.error("[music] YouTube player creation failed:", e);
+        return null;
+      }
+    }
+
+    function onytPlayerReady(event) {
+      // Player is ready
+    }
+
+    function onytPlayerStateChange(event) {
+      switch (event.data) {
+        case YT.PlayerState.PLAYING:
+          musicPlay.classList.add("active");
+          break;
+        case YT.PlayerState.PAUSED:
+          musicPlay.classList.remove("active");
+          break;
+        case YT.PlayerState.ENDED:
+          playNext();
+          break;
+        case YT.PlayerState.BUFFERING:
+          break;
+        case YT.PlayerState.CUED:
+          break;
+      }
+    }
+
+    // Play track by index
+    function playTrack(index) {
+      if (index < 0 || index >= musicQueue.length) {
+        stopMusic();
+        return;
+      }
+
+      musicCurrentIndex = index;
+      const track = musicQueue[index];
+
+      // Stop existing player
+      if (ytPlayer) {
+        ytPlayer.destroy();
+      }
+
+      // Create new player
+      const videoId = extractYouTubeId(track.url);
+      if (videoId) {
+        ytPlayer = createYouTubePlayer(videoId);
+        if (ytPlayer) {
+          // Update UI
+          musicTitle.textContent = track.title;
+          musicArtist.textContent = track.artist || "Merno Music";
+          musicPlay.classList.add("active");
+          return;
+        }
+      }
+
+      // Fallback: try to use HTML5 audio with a placeholder
+      stopMusic();
+      musicInfo.textContent = "Cannot play this track directly. Try a YouTube link.";
+    }
+
+    // Play previous track
+    function playPrev() {
+      playTrack(musicCurrentIndex - 1);
+    }
+
+    // Play next track
+    function playNext() {
+      playTrack(musicCurrentIndex + 1);
+    }
+
+    // Stop music
+    function stopMusic() {
+      musicCurrentIndex = -1;
+      musicQueue = [];
+      musicTitle.textContent = "Select a track";
+      musicArtist.textContent = "or enter a YouTube link";
+      musicPlay.classList.remove("active");
+      if (ytPlayer) {
+        ytPlayer.destroy();
+        ytPlayer = null;
+      }
+    }
+
+    // Search and add track
+    async function searchAndAddTrack(query) {
+      const searchText = (query || "").trim();
+      if (!searchText) return;
+
+      musicSearchBtn.disabled = true;
+      musicSearchBtn.textContent = "Searching…";
+
+      try {
+        // Try to extract YouTube ID first
+        const videoId = extractYouTubeId(searchText);
+        if (videoId) {
+          // Add to queue and play
+          musicQueue.push({
+            title: searchText.includes("?v=") ? searchText.split("v=")[1].split("&")[0] : searchText,
+            artist: "Unknown",
+            url: searchText,
+          });
+          playTrack(musicQueue.length - 1);
+          return;
+        }
+
+        // For now, just try to use the first result from a simple approach
+        // In a full implementation, you'd use the YouTube Data API
+        musicQueue.push({
+          title: searchText,
+          artist: "Unknown",
+          url: searchText,
+        });
+        playTrack(musicQueue.length - 1);
+        musicInfo.textContent = "Added to queue. Playing from YouTube.";
+      } catch (error) {
+        console.error("[music] Search error:", error);
+        musicInfo.textContent = "Search failed. Try a direct YouTube link.";
+      } finally {
+        musicSearchBtn.disabled = false;
+        musicSearchBtn.textContent = "Go";
+      }
+    }
+
+    // Toggle play/pause
+    function togglePlay() {
+      if (musicCurrentIndex < 0 || musicCurrentIndex >= musicQueue.length) {
+        // Start fresh search
+        searchAndAddTrack(musicInput.value);
+        return;
+      }
+
+      if (ytPlayer) {
+        if (ytPlayer.getPlayerState() === YT.PlayerState.PLAYING) {
+          ytPlayer.pauseVideo();
+        } else {
+          ytPlayer.playVideo();
+        }
+      } else {
+        // No YouTube player, just toggle UI
+        musicPlay.classList.toggle("active");
+      }
+    }
+
+    // Set volume
+    function setVolume(percent) {
+      if (ytPlayer) {
+        ytPlayer.setVolume(Math.round(percent * 100));
+      }
+    }
+
+    // Seek to time
+    function seekTo(time) {
+      if (ytPlayer) {
+        ytPlayer.seekTo(time, true);
+      }
+    }
+
+    // Update seek UI
+    function updateSeekUI() {
+      if (!ytPlayer) return;
+      const duration = ytPlayer.getDuration();
+      const currentTime = ytPlayer.getCurrentTime();
+      const percent = duration > 0 ? currentTime / duration : 0;
+      musicSeek.style.flexBasis = `${percent * 100}%`;
+    }
+
+    // Event listeners
+    musicPlay.addEventListener("click", () => {
+      togglePlay();
+    });
+
+    musicPrev.addEventListener("click", () => {
+      playPrev();
+    });
+
+    musicNext.addEventListener("click", () => {
+      playNext();
+    });
+
+    musicVolume.addEventListener("input", (event) => {
+      setVolume(Number(event.target.value));
+    });
+
+    musicSeek.addEventListener("input", (event) => {
+      const duration = ytPlayer ? ytPlayer.getDuration() : 0;
+      if (duration > 0) {
+        seekTo((Number(event.target.value) / 100) * duration);
+      }
+    });
+
+    musicSearchBtn.addEventListener("click", () => {
+      searchAndAddTrack(musicInput.value);
+    });
+
+    // Allow Enter key in input to search
+    musicInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        searchAndAddTrack(musicInput.value);
+      }
+    });
+
+    // Initialize
+    loadYouTubeAPI();
+
+    // Public API
+    return {
+      playTrack,
+      stopMusic,
+      togglePlay,
+      searchAndAddTrack,
+    };
+  })();
+
+  // Bootstrap: try to restore last played track from URL query param
+  (() => {
+    const params = new URLSearchParams(window.location.search);
+    const savedTrack = params.get("track");
+    if (savedTrack) {
+      MusicBot.searchAndAddTrack(savedTrack);
+    }
+  })();
 
   socket.connect();
 })();

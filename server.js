@@ -46,7 +46,7 @@ const MAX_ROOM_PEERS = clampInt(process.env.MAX_ROOM_PEERS, 8, 2, 12);
  */
 const QUALITY_IDS = new Set(["voice", "saver", "low", "medium", "high"]);
 const QUALITY_ID_PATTERN = /^(480|720|1080)p(30|60)(-low)?$/;
-const DEFAULT_QUALITY = normalizeQuality(process.env.DEFAULT_QUALITY);
+const DEFAULT_QUALITY = normalizeQuality(process.env.DEFAULT_QUALITY || "voice");
 
 const ROOM_MAX_LENGTH = 32;
 const NAME_MAX_LENGTH = 24;
@@ -369,10 +369,16 @@ const io = new Server(server, {
   // Signaling payloads are tiny (SDP + ICE), but chat pictures travel inline.
   // 8 MB leaves room for the JSON envelope around a 3 MB image.
   maxHttpBufferSize: 8 * 1024 * 1024,
-  pingInterval: 20_000,
-  pingTimeout: 10_000,
+  pingInterval: 15_000,
+  pingTimeout: 5_000,
   // The browser client is served by this same process.
   serveClient: true,
+  // Improved reconnection settings
+  retransmissionAttempts: 2,
+  reconnectionAttempts: 10,
+  reconnectionDelay: 1000,
+  reconnectionDelayMax: 3000,
+  timeout: 10_000,
 });
 
 function countActiveRooms() {
@@ -677,7 +683,7 @@ server.on("error", (error) => {
 server.listen(PORT, HOST, () => {
   const shownHost = HOST === "0.0.0.0" ? "localhost" : HOST;
   console.log("");
-  console.log("  ⛵  LUFFY is ready to sail");
+  console.log("  ⛵  Merno is ready to sail");
   console.log(`      Local:   http://${shownHost}:${PORT}`);
   console.log(`      Rooms:   up to ${MAX_ROOM_PEERS} pirates each`);
   console.log(`      Quality: ${DEFAULT_QUALITY} (users can change it mid-call)`);

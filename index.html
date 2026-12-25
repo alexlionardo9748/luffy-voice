@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#070b15" />
   <meta
     name="description"
-    content="LUFFY — cozy, high-quality voice calls and screen sharing for friends. No accounts, no downloads."
+    content="Merno — cozy, high-quality voice calls and screen sharing for friends. No accounts, no downloads."
   />
-  <title>LUFFY · Voice calls &amp; screen sharing for friends</title>
+  <title>Merno · Voice calls &amp; screen sharing for friends</title>
   <link
     rel="icon"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23070b15'/%3E%3Ctext x='32' y='46' font-family='Arial,sans-serif' font-size='38' font-weight='bold' text-anchor='middle' fill='%23ffd166'%3EL%3C/text%3E%3C/svg%3E"
@@ -207,6 +207,13 @@
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
+      font-size: 1.4rem;
+      font-weight: 900;
+      letter-spacing: 0.18em;
+    }
+
+    .brand-name-merno {
+      color: #ffd166;
       font-size: 1.4rem;
       font-weight: 900;
       letter-spacing: 0.18em;
@@ -1523,7 +1530,155 @@
       line-height: 1.5;
     }
 
-    .chat-msg {
+    /* =====================================================================
+       10. Music player
+       ===================================================================== */
+    .music-player {
+      position: sticky;
+      top: 18px;
+      z-index: 10;
+      margin-bottom: 16px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .music-player.hidden {
+      display: none;
+    }
+
+    .music-player-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      font-size: 0.76rem;
+    }
+
+    .music-player-head .music-title {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .music-player-head .music-artist {
+      font-size: 0.62rem;
+      color: var(--muted-2);
+      white-space: nowrap;
+    }
+
+    .music-player-head .music-time {
+      min-width: 40px;
+      font-size: 0.62rem;
+      color: var(--muted-2);
+      text-align: right;
+    }
+
+    .music-player-controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 16px;
+    }
+
+    .music-control-btn {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 8px;
+      transition: color 0.18s, background 0.18s;
+    }
+
+    .music-control-btn:hover {
+      color: var(--gold);
+      background: rgba(255, 209, 102, 0.1);
+    }
+
+    .music-control-btn.active {
+      color: var(--gold);
+    }
+
+    .music-control-btn:focus-visible {
+      outline: 2px solid rgba(255, 209, 102, 0.8);
+      outline-offset: 2px;
+    }
+
+    .music-seek {
+      flex: 1;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      margin: 0 12px;
+    }
+
+    .music-seek::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.3);
+    }
+
+    .music-seek::-webkit-slider-thumb {
+      width: 12px;
+      height: 12px;
+      margin-top: -4px;
+      border: 2px solid #ffd166;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.15s;
+    }
+
+    .music-seek:hover::-webkit-slider-thumb {
+      transform: scale(1.25);
+    }
+
+    .music-volume {
+      width: 80px;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .music-volume::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.3);
+    }
+
+    .music-volume::-webkit-slider-thumb {
+      width: 12px;
+      height: 12px;
+      margin-top: -4px;
+      border: 2px solid #ffd166;
+      border-radius: 50%;
+      background: #fff;
+    }
+
+    .music-info {
+      padding: 8px 16px;
+      color: var(--muted);
+      font-size: 0.7rem;
+      text-align: center;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .music-info a {
+      color: var(--gold);
+      text-decoration: underline;
+    }
       display: flex;
       flex-direction: column;
       align-items: flex-start;
@@ -2751,7 +2906,7 @@
             type="text"
             maxlength="24"
             autocomplete="nickname"
-            placeholder="e.g. Luffy"
+            placeholder="e.g. Merno"
             required
           />
         </div>
@@ -3140,6 +3295,13 @@
                 <small>Removes the sound coming out of your speakers.</small>
               </span>
             </label>
+            <label class="low-data-toggle enhance-toggle">
+              <input class="enhance-ns" type="checkbox" checked />
+              <span>
+                <strong>Noise suppression</strong>
+                <small>Reduces background noise from your microphone.</small>
+              </span>
+            </label>
           </div>
         </div>
       </div>
@@ -3147,6 +3309,45 @@
       <audio class="peer-audio" autoplay playsinline></audio>
     </article>
   </template>
+
+  <!-- Music Player -->
+  <div class="music-player" id="musicPlayer">
+    <div class="music-player-head">
+      <div class="music-player-controls">
+        <button class="music-control-btn" id="musicPrev" aria-label="Previous track" title="Previous track">
+          <svg width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d="M13.5 3L1.5 12h5.1L7 18.8l2.7-3.8L13.5 3z"/></svg>
+        </button>
+        <button class="music-control-btn active" id="musicPlay" aria-label="Play pause" title="Play pause">
+          <svg width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4v16h4V4H6zm8 0v16h4V4h-4z"/></svg>
+        </button>
+        <button class="music-control-btn" id="musicNext" aria-label="Next track" title="Next track">
+          <svg width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d="M10.5 3l7.5 7.5L15 12l-7.5 7.5L10.5 3z"/></svg>
+        </button>
+      </div>
+      <div class="music-info" id="musicInfo">
+        <span class="music-title">Select a track</span>
+        <span class="music-artist" id="musicArtist">or enter a YouTube link</span>
+      </div>
+    </div>
+    <div class="music-player-controls">
+      <button class="music-seek" id="musicSeek" aria-label="Seek track"></button>
+      <input class="music-volume" id="musicVolume" type="range" min="0" max="1" step="0.1" value="0.5" aria-label="Volume">
+    </div>
+    <div class="music-player-head" style="justify-content: space-between;">
+      <input
+        class="text-input"
+        id="musicInput"
+        type="text"
+        placeholder="YouTube link or music name"
+        maxlength="200"
+        />
+      <button class="primary-btn" id="musicSearchBtn" style="width: auto; padding: 8px 16px; font-size: 0.76rem;">
+        Go
+      </button>
+    </div>
+    <!-- YouTube IFrame API player container -->
+    <div id="musicPlayerYt" style="width: 1px; height: 1px; position: absolute; left: -999px;"></div>
+  </div>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/app.js"></script>

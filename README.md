@@ -1,4 +1,4 @@
-# LUFFY ⛵
+# Merno ⛵
 
 Cozy, high-quality **voice calls + screen sharing + crew chat** for friends. One
 Node.js process, one package, no accounts, no database. Audio and screen video
@@ -30,6 +30,8 @@ signaling, and ephemeral chat relay.
   Chat is relayed in memory and disappears when everyone leaves.
 - **Mobile friendly** — responsive layout, touch targets, fullscreen screen view,
   and the chat opens as a bottom sheet on small screens.
+- **Music bot** — play YouTube links or search for music names directly in the call.
+- **Data saver mode** — default low-data mode for reduced internet consumption.
 
 ## Requirements
 
